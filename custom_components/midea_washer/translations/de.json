@@ -129,6 +129,9 @@
       "start": {
         "name": "Start"
       },
+      "start_finish_at": {
+        "name": "Start mit Endzeit"
+      },
       "pause": {
         "name": "Pause"
       }
@@ -136,6 +139,11 @@
     "number": {
       "delay_start": {
         "name": "Startverzögerung"
+      }
+    },
+    "time": {
+      "finish_at": {
+        "name": "Endzeit"
       }
     },
     "sensor": {
@@ -211,6 +219,15 @@
     },
     "powered_off": {
       "message": "Die Maschine ist aus. Zuerst am Bedienfeld einschalten."
+    },
+    "finish_at_not_set": {
+      "message": "Bitte zuerst eine Endzeit einstellen."
+    },
+    "finish_too_early": {
+      "message": "Das Programm kann nicht bis {time} fertig sein; frühestens um {earliest}."
+    },
+    "delay_and_finish_at": {
+      "message": "Entweder Verzögerung oder Endzeit angeben, nicht beides."
     }
   },
   "services": {
@@ -253,6 +270,10 @@
         "delay": {
           "name": "Verzögerung (Minuten)",
           "description": "Startverzögerung in Minuten, 0 = sofort."
+        },
+        "finish_at": {
+          "name": "Fertig um",
+          "description": "Uhrzeit, zu der der Waschgang fertig sein soll; der Start wird entsprechend verzögert. Nicht mit Verzögerung kombinierbar."
         }
       }
     }

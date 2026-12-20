@@ -84,3 +84,8 @@ run_program:
           max: 1440
           step: 30
           unit_of_measurement: min
+    finish_at:
+      required: false
+      example: "16:45"
+      selector:
+        time:

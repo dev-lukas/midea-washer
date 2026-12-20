@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import time
+
 import voluptuous as vol
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
@@ -12,7 +14,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import WasherConfigEntry
 from .client import WasherClient
-from .const import DOMAIN
+from .const import DOMAIN, MAX_DELAY_MINUTES
 from .entity import WasherEntity
 from .models import SELECT_OPTIONS, SWITCH_OPTIONS, VALUE_KEYS
 
@@ -42,7 +44,10 @@ async def async_setup_entry(
             vol.Optional("spin_speed"): vol.In(list(VALUE_KEYS["spin_speed"].values())),
             vol.Optional("water_level"): vol.In(list(VALUE_KEYS["water_level"].values())),
             **{vol.Optional(key): cv.boolean for key in SWITCH_OPTIONS},
-            vol.Optional("delay", default=0): vol.All(vol.Coerce(int), vol.Range(0, 1440)),
+            vol.Optional("delay", default=0): vol.All(
+                vol.Coerce(int), vol.Range(0, MAX_DELAY_MINUTES)
+            ),
+            vol.Optional("finish_at"): cv.time,
         },
         "async_run_program",
     )
@@ -51,7 +56,13 @@ async def async_setup_entry(
 class _RunProgram(WasherEntity):
     """run_program service, callable on any of the washer's selects."""
 
-    async def async_run_program(self, program: str, delay: int = 0, **options: object) -> None:
+    async def async_run_program(
+        self, program: str, delay: int = 0, finish_at: time | None = None, **options: object
+    ) -> None:
+        if delay and finish_at is not None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="delay_and_finish_at"
+            )
         model = self.client.model
         target = model.by_slug(program) if model else None
         if target is None:
@@ -79,7 +90,7 @@ class _RunProgram(WasherEntity):
                 raw[key] = code
             else:
                 raw[key] = bool(value)
-        await self.client.async_run_program(target.value, raw, delay)
+        await self.client.async_run_program(target.value, raw, delay, finish_at)
 
 
 class ProgramSelect(_RunProgram, SelectEntity):

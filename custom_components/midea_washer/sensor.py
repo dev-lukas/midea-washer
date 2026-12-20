@@ -115,17 +115,24 @@ class FinishTimeSensor(WasherEntity, SensorEntity):
     def __init__(self, client: WasherClient) -> None:
         super().__init__(client, "finish_time")
         self._finish: datetime | None = None
+        self._delay: int | None = None
 
     @property
     def native_value(self) -> datetime | None:
         s = self.status
         if not s.power or s.run_status not in (RunStatus.RUNNING, RunStatus.DELAYED):
-            self._finish = None
+            self._finish = self._delay = None
             return None
-        # Unverified whether remaining time includes the delay while DELAYED.
-        finish = dt_util.utcnow().replace(second=0, microsecond=0) + timedelta(
-            minutes=s.remaining_minutes
-        )
+        now = dt_util.utcnow().replace(second=0, microsecond=0)
+        if s.run_status is RunStatus.DELAYED:
+            # Remaining time excludes the start delay. Unverified whether the washer
+            # counts the delay down, so only recompute when the reported delay changes.
+            if self._finish is None or s.delay_minutes != self._delay:
+                self._delay = s.delay_minutes
+                self._finish = now + timedelta(minutes=s.delay_minutes + s.remaining_minutes)
+            return self._finish
+        self._delay = None
+        finish = now + timedelta(minutes=s.remaining_minutes)
         if self._finish is None or abs(finish - self._finish) > timedelta(minutes=1):
             self._finish = finish
         return self._finish

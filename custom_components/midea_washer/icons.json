@@ -16,9 +16,11 @@
     },
     "button": {
       "start": {"default": "mdi:play"},
+      "start_finish_at": {"default": "mdi:clock-check-outline"},
       "pause": {"default": "mdi:pause"}
     },
     "number": {"delay_start": {"default": "mdi:timer-outline"}},
+    "time": {"finish_at": {"default": "mdi:clock-end"}},
     "sensor": {
       "state": {"default": "mdi:washing-machine"},
       "phase": {"default": "mdi:progress-clock"},

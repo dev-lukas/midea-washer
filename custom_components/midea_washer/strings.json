@@ -129,6 +129,9 @@
       "start": {
         "name": "Start"
       },
+      "start_finish_at": {
+        "name": "Start, finish at set time"
+      },
       "pause": {
         "name": "Pause"
       }
@@ -136,6 +139,11 @@
     "number": {
       "delay_start": {
         "name": "Delayed start"
+      }
+    },
+    "time": {
+      "finish_at": {
+        "name": "Finish at"
       }
     },
     "sensor": {
@@ -211,6 +219,15 @@
     },
     "powered_off": {
       "message": "The washer is off. Switch it on at its panel first."
+    },
+    "finish_at_not_set": {
+      "message": "Set a finish time first."
+    },
+    "finish_too_early": {
+      "message": "The program cannot finish by {time}; the earliest possible finish is {earliest}."
+    },
+    "delay_and_finish_at": {
+      "message": "Use either a delay or a finish time, not both."
     }
   },
   "services": {
@@ -253,6 +270,10 @@
         "delay": {
           "name": "Delay (minutes)",
           "description": "Delayed start in minutes, 0 = start now."
+        },
+        "finish_at": {
+          "name": "Finish at",
+          "description": "Time of day at which the cycle should be finished; the start is delayed accordingly. Cannot be combined with a delay."
         }
       }
     }

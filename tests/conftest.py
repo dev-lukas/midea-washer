@@ -67,7 +67,8 @@ class FakeWasher:
             b[1] = c[1]
             b[2] = 1 if c[1] else 0
         if c[2] != KEEP:
-            b[2] = 2 if c[2] == 1 else 3
+            delayed = b[13] & 0x02 and (b[14] or b[15])
+            b[2] = (6 if delayed else 2) if c[2] == 1 else 3
         for i in (4, 5, 7, 8):
             if c[i] != KEEP:
                 b[i] = c[i]

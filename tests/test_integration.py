@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -9,6 +10,7 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.midea_washer.const import DOMAIN
@@ -150,6 +152,100 @@ async def test_pause_and_resume(hass: HomeAssistant, washer) -> None:
     await hass.services.async_call("button", "press", {"entity_id": f"button.{E}_start"}, blocking=True)
     assert fake.sent[-1][2] == 1
     assert hass.states.get(f"sensor.{E}_status").state == "running"
+
+
+def _ready(fake, remaining: int) -> None:
+    """On, standby, with the selected program's duration as remaining time."""
+    fake.body[1], fake.body[2] = 1, 1
+    fake.body[17], fake.body[18] = remaining & 0xFF, remaining >> 8
+    fake.push()
+
+
+@pytest.mark.parametrize(
+    ("now", "finish_at", "delay", "target_utc"),
+    [
+        ("2026-12-20 08:00:00", "16:45:00", 525 - 229, "2026-12-20T15:45Z"),  # later today
+        ("2026-12-20 17:00:30", "16:45:00", 1424 - 229, "2026-12-21T15:45Z"),  # tomorrow
+        ("2026-12-20 08:00:00", "11:49:00", 0, ""),  # exactly the program length
+        ("2027-03-27 20:00:00", "08:00:00", 660 - 229, "2027-03-28T06:00Z"),  # DST: 23 h day
+    ],
+)
+async def test_start_finish_at(
+    hass: HomeAssistant, washer, freezer, now: str, finish_at: str, delay: int, target_utc: str
+) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to(f"{now}+01:00")
+    await setup(hass)
+    fake = washer.instances[0]
+    _ready(fake, 229)
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "time", "set_value", {"entity_id": f"time.{E}_finish_at", "time": finish_at}, blocking=True
+    )
+    assert hass.states.get(f"time.{E}_finish_at").state == finish_at
+    await hass.services.async_call(
+        "button", "press", {"entity_id": f"button.{E}_start_finish_at_set_time"}, blocking=True
+    )
+    if delay:
+        d = fake.sent[-2]
+        assert d[13] & 0x02 and d[14] | d[15] << 8 == delay
+        assert hass.states.get(f"sensor.{E}_status").state == "delayed"
+        finish = dt_util.parse_datetime(hass.states.get(f"sensor.{E}_finish_time").state)
+        assert timedelta(0) <= dt_util.parse_datetime(target_utc) - finish < timedelta(minutes=2)
+    else:
+        assert len(fake.sent) == 1
+        assert hass.states.get(f"sensor.{E}_status").state == "running"
+    assert fake.sent[-1][2] == 1
+
+
+async def test_delay_is_one_shot(hass: HomeAssistant, washer) -> None:
+    await setup(hass)
+    fake = washer.instances[0]
+    _ready(fake, 229)
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": f"number.{E}_delayed_start", "value": 2}, blocking=True
+    )
+    await hass.services.async_call("button", "press", {"entity_id": f"button.{E}_start"}, blocking=True)
+    assert fake.sent[-2][14] == 120 and fake.sent[-1][2] == 1
+    assert hass.states.get(f"number.{E}_delayed_start").state == "0.0"
+
+
+async def test_finish_at_too_early(hass: HomeAssistant, washer, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to("2026-12-20 15:00:00+01:00")
+    await setup(hass)
+    fake = washer.instances[0]
+    _ready(fake, 229)
+    await hass.async_block_till_done()
+    with pytest.raises(ServiceValidationError, match="finish_at_not_set|finish time first"):
+        await hass.services.async_call(
+            "button", "press", {"entity_id": f"button.{E}_start_finish_at_set_time"}, blocking=True
+        )
+    await hass.services.async_call(
+        "time", "set_value", {"entity_id": f"time.{E}_finish_at", "time": "16:45:00"}, blocking=True
+    )
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            "button", "press", {"entity_id": f"button.{E}_start_finish_at_set_time"}, blocking=True
+        )
+    assert err.value.translation_placeholders == {"time": "16:45", "earliest": "18:49"}
+    assert fake.sent == []
+
+
+async def test_run_program_finish_at(hass: HomeAssistant, washer, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to("2026-12-20 08:00:00+01:00")
+    await setup(hass)
+    fake = washer.instances[0]
+    call = {"entity_id": f"select.{E}_program", "program": "cotton", "finish_at": "16:45"}
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "run_program", call | {"delay": 60}, blocking=True)
+    assert fake.sent == []
+    await hass.services.async_call(DOMAIN, "run_program", call, blocking=True)
+    d = fake.sent[-2]
+    assert d[14] | d[15] << 8 == 525 - 69  # fake keeps the live frame's 69 min remaining
+    assert fake.sent[-1][2] == 1
 
 
 async def test_unreachable_means_off(hass: HomeAssistant, washer) -> None:

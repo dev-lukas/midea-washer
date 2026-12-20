@@ -9,5 +9,5 @@
   "issue_tracker": "https://github.com/dev-lukas/midea-washer/issues",
   "loggers": ["midealocal"],
   "requirements": ["midea-local>=12.2.0,<14"],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

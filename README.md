@@ -50,8 +50,10 @@ appliances usually accept only one LAN connection at a time.
 | Temperature / spin speed / water level (select) | choices follow the selected program |
 | Pre-wash, extra rinse, turbo, mute end signal (switch) | unavailable when the program doesn't offer them |
 | Power, child lock (switch) | power can only switch **off**; see below |
-| Start, pause (button) | start applies the delayed-start value |
-| Delayed start (number) | hours; only stored locally until start |
+| Start, pause (button) | start applies the delayed-start value, if one is set |
+| Delayed start (number) | hours; applies to the next start only, then resets to 0 |
+| Finish at (time) | target end of the cycle, e.g. 16:45; only stored locally |
+| Start, finish at set time (button) | starts with the delay that makes the cycle end at "Finish at" |
 | Status, phase, remaining time, finish time, error code (sensor) | |
 | Remote control enabled (binary sensor) | |
 
@@ -82,6 +84,15 @@ data:
   spin_speed: "1200"
   delay: 120   # minutes, optional
 ```
+
+Instead of `delay`, pass `finish_at: "16:45"` to have the cycle end at that time.
+
+**Finish time.** The washer itself only knows a start delay. For a finish time the
+integration takes the next occurrence of that time of day and delays the start by
+"time until then" minus the program duration the washer reports, at the moment you
+start. If the program can no longer finish by then, the call fails and names the
+earliest possible finish. The washer adjusts its duration during the cycle (load,
+foam, unbalance), so expect the real end to be off by some minutes.
 
 ## Development
 

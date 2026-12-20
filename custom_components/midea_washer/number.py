@@ -1,4 +1,4 @@
-"""Delayed start, applied when the start button is pressed."""
+"""Delayed start, applied to the next press of the start button, then reset."""
 
 from __future__ import annotations
 
@@ -46,5 +46,4 @@ class DelayStartNumber(WasherEntity, RestoreNumber):
         return self.client.delay_minutes / 60
 
     async def async_set_native_value(self, value: float) -> None:
-        self.client.delay_minutes = round(value * 60)
-        self.async_write_ha_state()
+        self.client.set_delay(round(value * 60))

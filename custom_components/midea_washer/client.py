@@ -6,21 +6,33 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from datetime import datetime, time as dt_time, timedelta
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.util import dt as dt_util
 from midealocal.const import DeviceType, ProtocolVersion
 from midealocal.devices.db import MideaDBDevice
 from midealocal.message import MessageRequest, MessageType
 
-from .const import COMMAND_TIMEOUT, DEVICE_TYPE_DB, DOMAIN, RECONNECT_INTERVAL
+from .const import COMMAND_TIMEOUT, DEVICE_TYPE_DB, DOMAIN, MAX_DELAY_MINUTES, RECONNECT_INTERVAL
 from .models import WasherModel, load_model
 from .protocol import Control, RunStatus, WasherStatus, build_control, query_body
 
 _LOGGER = logging.getLogger(__name__)
 
 HEADER_LEN = 10
+
+
+def _next_local(now: datetime, at: dt_time) -> datetime:
+    """Next occurrence of a local wall-clock time after now, in UTC."""
+    for days in (0, 1):
+        day = now.date() + timedelta(days=days)
+        target = dt_util.as_utc(datetime.combine(day, at.replace(tzinfo=None), now.tzinfo))
+        if target > now:
+            return target
+    return target + timedelta(days=1)  # only around a DST change
 
 
 class _RawRequest(MessageRequest):
@@ -99,6 +111,7 @@ class WasherClient:
         self.sn8 = model
         self.name = "Midea washer"
         self.delay_minutes = 0
+        self.finish_at: dt_time | None = None
         self.status: WasherStatus | None = None
         self.model: WasherModel | None = None
         self.available = False
@@ -155,6 +168,12 @@ class WasherClient:
             self.model = model
             for listener in list(self._listeners):
                 listener()
+
+    @callback
+    def set_delay(self, minutes: int) -> None:
+        self.delay_minutes = minutes
+        for listener in list(self._listeners):
+            listener()
 
     @callback
     def add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
@@ -279,11 +298,29 @@ class WasherClient:
 
         await self._wait_for(applied)
 
-    async def async_start(self, delay_minutes: int = 0) -> None:
+    async def async_start(
+        self, delay_minutes: int = 0, finish_at: dt_time | None = None
+    ) -> None:
         async with self._lock:
-            await self._start(delay_minutes)
+            await self._start(delay_minutes, finish_at)
 
-    async def _start(self, delay_minutes: int) -> None:
+    def _delay_for_finish(self, status: WasherStatus, finish_at: dt_time) -> int:
+        """Start delay that makes the cycle end at the next occurrence of finish_at."""
+        target = _next_local(dt_util.now(), finish_at)
+        earliest = dt_util.utcnow() + timedelta(minutes=status.remaining_minutes)
+        delay = int((target - earliest).total_seconds() // 60)
+        if delay < 0:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="finish_too_early",
+                translation_placeholders={
+                    "time": dt_util.as_local(target).strftime("%H:%M"),
+                    "earliest": dt_util.as_local(earliest).strftime("%H:%M"),
+                },
+            )
+        return min(delay, MAX_DELAY_MINUTES)
+
+    async def _start(self, delay_minutes: int, finish_at: dt_time | None = None) -> None:
         status = self._require_status()
         self._require_remote(status)
         if status.running:
@@ -292,9 +329,12 @@ class WasherClient:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="powered_off"
             )
-        if delay_minutes and status.run_status is not RunStatus.PAUSED:
-            await self._send(Control(delay_minutes=delay_minutes))
-            await self._wait_for(lambda s: s.delay_minutes == delay_minutes)
+        if status.run_status is not RunStatus.PAUSED:
+            if finish_at is not None:
+                delay_minutes = self._delay_for_finish(status, finish_at)
+            if delay_minutes:
+                await self._send(Control(delay_minutes=delay_minutes))
+                await self._wait_for(lambda s: s.delay_minutes == delay_minutes)
         await self._send(Control(start=True, merge=False))
         await self._wait_for(lambda s: s.running)
 
@@ -308,11 +348,15 @@ class WasherClient:
             await self._wait_for(lambda s: not s.running)
 
     async def async_run_program(
-        self, program: int, options: dict[str, int | bool], delay_minutes: int = 0
+        self,
+        program: int,
+        options: dict[str, int | bool],
+        delay_minutes: int = 0,
+        finish_at: dt_time | None = None,
     ) -> None:
         """The app's 'run through' flow: power on, program, options, start."""
         async with self._lock:
             await self._select_program(program)
             if options:
                 await self._set_options(options)
-            await self._start(delay_minutes)
+            await self._start(delay_minutes, finish_at)
